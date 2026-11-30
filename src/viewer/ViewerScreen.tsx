@@ -400,11 +400,16 @@ function PagedVideo({
   const [mediaSize, setMediaSize] = useState({ width: 0, height: 0 });
   const player = useVideoPlayer(uri, (value) => {
     value.muted = muted;
+    // While muted, mix with other audio instead of taking over the audio session.
+    // This matches the Photos app: a video started muted never interrupts (or is
+    // interrupted by) audio playing elsewhere, e.g. a PiP video from another app.
+    value.audioMixingMode = muted ? 'mixWithOthers' : 'doNotMix';
     if (active) value.play();
   });
 
   useEffect(() => {
     player.muted = muted;
+    player.audioMixingMode = muted ? 'mixWithOthers' : 'doNotMix';
     if (active) player.play();
     else player.pause();
   }, [active, muted, player]);
