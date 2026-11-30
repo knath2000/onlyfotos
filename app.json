@@ -8,7 +8,7 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": false,
-      "appleTeamId": "GM6P45R4QX",
+      "appleTeamId": "ZF7B8XHJ8P",
       "bundleIdentifier": "com.kalyannath.onlyfotos",
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "OnlyFotos needs full Photos access to display your Hidden album."
@@ -24,7 +24,8 @@
             "deploymentTarget": "17.0"
           }
         }
-      ]
+      ],
+      "./plugins/withIosSceneLifecycle"
     ],
     "experiments": {
       "typedRoutes": true
