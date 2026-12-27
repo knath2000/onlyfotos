@@ -4,9 +4,24 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useLibrary } from '@/library/LibraryProvider';
 
+const ACCESS_LABELS = {
+  limited: 'Limited',
+  denied: 'Denied',
+  restricted: 'Restricted',
+  notDetermined: 'Not requested',
+};
+
+const SOURCE_LABELS = {
+  loading: 'Loading…',
+  needsAccess: 'Unavailable',
+  ready: 'iCloud Photos',
+  failed: 'Unavailable',
+};
+
 export function SettingsScreen() {
   const dark = useColorScheme() === 'dark';
-  const { assets, authorization, connection, progress, refresh, cancelScan } = useLibrary();
+  const { assets, refresh, refreshing, state } = useLibrary();
+  const needsAccess = state.status === 'needsAccess';
   const textColor = dark ? '#fff' : '#111216';
   const cardColor = dark ? '#1b1c1f' : '#f2f3f5';
 
@@ -20,20 +35,20 @@ export function SettingsScreen() {
         <Row
           icon="photo.on.rectangle.angled"
           label="Photos access"
-          value={authorization === 'authorized' ? 'Full Access' : authorization}
-          onPress={authorization === 'authorized' ? undefined : () => void Linking.openSettings()}
+          value={needsAccess ? ACCESS_LABELS[state.authorization] : 'Full Access'}
+          onPress={needsAccess ? () => void Linking.openSettings() : undefined}
         />
         <Divider dark={dark} />
         <Row
           icon="icloud.fill"
           label="Source"
-          value={connection === 'connected' ? 'iCloud Photos' : 'Unavailable'}
+          value={SOURCE_LABELS[state.status]}
         />
         <Divider dark={dark} />
         <Row
           icon="arrow.clockwise"
-          label={progress.phase === 'enumerating' ? 'Cancel refresh' : 'Refresh library'}
-          onPress={progress.phase === 'enumerating' ? cancelScan : () => void refresh()}
+          label={refreshing ? 'Refreshing…' : 'Refresh library'}
+          onPress={refreshing || needsAccess ? undefined : () => void refresh()}
         />
       </View>
       <Text style={styles.sectionTitle}>LIBRARY</Text>

@@ -6,7 +6,6 @@ import { SymbolView } from 'expo-symbols';
 import { useMemo, useRef, useState } from 'react';
 import {
   ActionSheetIOS,
-  Alert,
   Animated,
   Linking,
   Pressable,
@@ -19,7 +18,7 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { LibraryAsset } from '@/library/types';
+import { LibraryAsset, LibraryState } from '@/library/types';
 import { useLibrary } from '@/library/LibraryProvider';
 
 function durationLabel(value: number | null) {
@@ -28,7 +27,8 @@ function durationLabel(value: number | null) {
   return `${minutes}:${Math.floor(value % 60).toString().padStart(2, '0')}`;
 }
 
-function dateLabel(value: number) {
+function dateLabel(value: number | null) {
+  if (value == null) return '';
   return new Intl.DateTimeFormat('en-US', {
     month: 'short',
     day: 'numeric',
@@ -36,12 +36,50 @@ function dateLabel(value: number) {
   }).format(value);
 }
 
+type EmptyContent = {
+  title: string;
+  body: string;
+  button: string;
+  action: 'requestAccess' | 'openSettings' | 'refresh';
+};
+
+function emptyContent(state: Exclude<LibraryState, { status: 'loading' }>): EmptyContent {
+  const title = 'Your Hidden album, beautifully';
+  if (state.status === 'failed') {
+    return { title: 'Hidden album unavailable', body: state.message, button: 'Try Again', action: 'refresh' };
+  }
+  if (state.status === 'ready') {
+    return {
+      title,
+      body: 'No hidden items were returned. Make sure Use Face ID for Hidden is turned off in Photos settings.',
+      button: 'Refresh Hidden Album',
+      action: 'refresh',
+    };
+  }
+  if (state.authorization === 'notDetermined') {
+    return {
+      title,
+      body: 'Allow full Photos access to browse your iCloud Hidden album directly on this iPhone.',
+      button: 'Allow Photos Access',
+      action: 'requestAccess',
+    };
+  }
+  return {
+    title: 'Photos access required',
+    body: state.authorization === 'limited'
+      ? 'Limited Photos access cannot open the Hidden album. Choose Full Access in Settings.'
+      : 'Allow full Photos access in Settings to open the Hidden album.',
+    button: 'Open Settings',
+    action: 'openSettings',
+  };
+}
+
 export function LibraryScreen() {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const dark = useColorScheme() === 'dark';
-  const { assets, authorization, authorize, connection, progress, refresh } = useLibrary();
-  const [visibleDate, setVisibleDate] = useState(() => assets[0]?.capturedAt ?? Date.now());
+  const { assets, refresh, refreshing, requestAccess, state } = useLibrary();
+  const [visibleDate, setVisibleDate] = useState(() => assets[0]?.capturedAt ?? null);
   const scrollY = useRef(new Animated.Value(0)).current;
   const suppressAssetPressUntil = useRef(0);
   const columns = width > 700 ? 6 : width > 430 ? 5 : 4;
@@ -49,12 +87,11 @@ export function LibraryScreen() {
   const headerHeight = insets.top + 168;
   const backgroundColor = dark ? '#000' : '#fff';
   const textColor = dark ? '#fff' : '#101114';
-  const status = useMemo(() => {
-    if (progress.phase === 'enumerating') return `Indexing ${progress.indexed.toLocaleString()} items…`;
-    if (connection === 'unavailable') return 'Hidden album unavailable · Tap refresh to retry';
-    if (connection === 'permissionRevoked') return 'Full Photos access required';
-    return null;
-  }, [connection, progress]);
+  const status = refreshing
+    ? 'Refreshing…'
+    : state.status === 'failed'
+      ? 'Hidden album unavailable · Refresh to retry'
+      : null;
   const videos = useMemo(() => assets.filter((asset) => asset.mediaKind === 'video'), [assets]);
 
   const playVideos = (shuffle: boolean) => {
@@ -95,32 +132,18 @@ export function LibraryScreen() {
   ).current;
 
   if (!assets.length) {
-    const failure = authorization === 'authorized' && progress.phase === 'failed'
-      ? progress.message ?? 'Unable to read the Hidden album.'
-      : null;
+    if (state.status === 'loading') return <View style={[styles.empty, { backgroundColor }]} />;
+    const content = emptyContent(state);
+    const action = { requestAccess, refresh, openSettings: () => Linking.openSettings() }[content.action];
     return (
       <SafeAreaView style={[styles.empty, { backgroundColor }]}>
         <View style={styles.emptyIcon}>
           <SymbolView name="eye.slash.fill" tintColor="#2878ff" size={48} />
         </View>
-        <Text style={[styles.emptyTitle, { color: textColor }]}>{failure ? 'Hidden album unavailable' : 'Your Hidden album, beautifully'}</Text>
-        <Text style={styles.emptyBody}>
-          {failure ?? (authorization === 'authorized'
-            ? 'No hidden items were returned. Make sure Use Face ID for Hidden is turned off in Photos settings.'
-            : 'Allow full Photos access to browse your iCloud Hidden album directly on this iPhone.')}
-        </Text>
-        <Pressable
-          style={styles.primaryButton}
-          onPress={() => void (authorization === 'notDetermined' ? authorize() : authorization === 'authorized' ? refresh() : Linking.openSettings()).catch((error) => {
-            Alert.alert('Photos access required', error instanceof Error ? error.message : 'Allow full Photos access in Settings.');
-          })}>
-          <Text style={styles.primaryButtonText}>
-            {authorization === 'notDetermined'
-              ? 'Allow Photos Access'
-              : authorization === 'authorized'
-                ? failure ? 'Try Again' : 'Refresh Hidden Album'
-                : 'Open Settings'}
-          </Text>
+        <Text style={[styles.emptyTitle, { color: textColor }]}>{content.title}</Text>
+        <Text style={styles.emptyBody}>{content.body}</Text>
+        <Pressable disabled={refreshing} style={styles.primaryButton} onPress={() => void action()}>
+          <Text style={styles.primaryButtonText}>{content.button}</Text>
         </Pressable>
       </SafeAreaView>
     );
@@ -128,7 +151,7 @@ export function LibraryScreen() {
 
   const renderItem = ({ item }: { item: LibraryAsset }) => (
     <Pressable
-      accessibilityLabel={item.filename}
+      accessibilityLabel={`${item.mediaKind === 'video' ? 'Video' : 'Photo'} ${dateLabel(item.capturedAt)}`.trim()}
       onPress={() => {
         if (Date.now() < suppressAssetPressUntil.current) return;
         router.push({ pathname: '/viewer/[id]', params: { id: item.id } });
@@ -196,7 +219,7 @@ export function LibraryScreen() {
           <View style={styles.headerActions}>
             <Pressable
               accessibilityLabel="Library actions"
-              disabled={progress.phase === 'enumerating'}
+              disabled={refreshing}
               onPress={showLibraryMenu}
               style={({ pressed }) => [styles.menuButton, pressed && styles.headerButtonPressed]}>
               <SymbolView name="line.3.horizontal" tintColor="#fff" size={24} />

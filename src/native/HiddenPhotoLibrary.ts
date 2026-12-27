@@ -1,23 +1,17 @@
-import { requireNativeModule } from 'expo-modules-core';
+import { NativeModule, requireNativeModule } from 'expo';
 
-import { MediaKind, PhotoAuthorizationStatus } from '@/library/types';
+import type { LibraryAsset, PhotoAuthorizationStatus } from '@/library/types';
 
-export type HiddenPhotoAsset = {
-  id: string;
-  uri: string;
-  filename: string;
-  mediaKind: MediaKind;
-  capturedAt: number;
-  modifiedAt: number;
-  width: number;
-  height: number;
-  duration: number | null;
+type HiddenPhotoLibraryEvents = {
+  onLibraryChange(): void;
 };
 
-type HiddenPhotoLibraryModule = {
+declare class HiddenPhotoLibraryModule extends NativeModule<HiddenPhotoLibraryEvents> {
   getAuthorizationStatus(): PhotoAuthorizationStatus;
   requestAuthorization(): Promise<PhotoAuthorizationStatus>;
-  getHiddenAssets(): Promise<HiddenPhotoAsset[]>;
-};
+  getHiddenAssets(): Promise<LibraryAsset[]>;
+  getHiddenAssetCount(): Promise<number>;
+  getFilename(id: string): Promise<string | null>;
+}
 
 export default requireNativeModule<HiddenPhotoLibraryModule>('HiddenPhotoLibrary');

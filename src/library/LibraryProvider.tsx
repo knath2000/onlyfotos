@@ -1,102 +1,113 @@
-import { PropsWithChildren, createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import {
+  createContext,
+  PropsWithChildren,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { AppState } from 'react-native';
 
-import { LibraryAsset, LibraryConnectionState, PhotoAuthorizationStatus, ScanProgress } from '@/library/types';
+import type { LibraryAsset, LibraryState } from '@/library/types';
 import HiddenPhotoLibrary from '@/native/HiddenPhotoLibrary';
 
 type LibraryContextValue = {
+  state: LibraryState;
   assets: LibraryAsset[];
-  authorization: PhotoAuthorizationStatus;
-  connection: LibraryConnectionState;
-  progress: ScanProgress;
-  authorize: () => Promise<void>;
+  /** True only while a refresh the user asked for is running. */
+  refreshing: boolean;
+  requestAccess: () => Promise<void>;
   refresh: () => Promise<void>;
-  cancelScan: () => void;
 };
 
 const LibraryContext = createContext<LibraryContextValue | null>(null);
+const NO_ASSETS: LibraryAsset[] = [];
+
+function assetsIn(state: LibraryState) {
+  return 'assets' in state ? state.assets : NO_ASSETS;
+}
+
+function initialState(): LibraryState {
+  const authorization = HiddenPhotoLibrary.getAuthorizationStatus();
+  return authorization === 'authorized' ? { status: 'loading' } : { status: 'needsAccess', authorization };
+}
 
 export function LibraryProvider({ children }: PropsWithChildren) {
-  const [assets, setAssets] = useState<LibraryAsset[]>([]);
-  const [authorization, setAuthorization] = useState<PhotoAuthorizationStatus>('notDetermined');
-  const [connection, setConnection] = useState<LibraryConnectionState>('notConfigured');
-  const [progress, setProgress] = useState<ScanProgress>({ phase: 'idle', discovered: 0, indexed: 0 });
-  const cancelled = useRef(false);
-  const refreshing = useRef(false);
+  const [state, setState] = useState(initialState);
+  const [refreshing, setRefreshing] = useState(false);
+  const loadedCount = useRef<number | null>(null);
+  const loading = useRef<Promise<void> | null>(null);
+  const stale = useRef(false);
 
-  const refresh = useCallback(async () => {
-    if (refreshing.current) return;
-    refreshing.current = true;
-    cancelled.current = false;
-    setProgress({ phase: 'enumerating', discovered: 0, indexed: 0 });
-    try {
-      const values = await HiddenPhotoLibrary.getHiddenAssets();
-      if (cancelled.current) {
-        setProgress({ phase: 'cancelled', discovered: values.length, indexed: 0 });
-        return;
+  // Overlapping requests share one read, which repeats if the album changed meanwhile.
+  const load = useCallback(() => {
+    stale.current = true;
+    loading.current ??= (async () => {
+      while (stale.current) {
+        stale.current = false;
+        try {
+          const assets = await HiddenPhotoLibrary.getHiddenAssets();
+          loadedCount.current = assets.length;
+          setState({ status: 'ready', assets });
+        } catch (error) {
+          loadedCount.current = null;
+          const message = error instanceof Error ? error.message : 'Unable to read the Hidden album.';
+          setState((current) => ({ status: 'failed', message, assets: assetsIn(current) }));
+        }
       }
-      setAssets(values);
-      setConnection('connected');
-      setProgress({ phase: 'complete', discovered: values.length, indexed: values.length });
-    } catch (error) {
-      setConnection('unavailable');
-      setProgress({
-        phase: 'failed',
-        discovered: 0,
-        indexed: 0,
-        message: error instanceof Error ? error.message : 'Unable to read the Hidden album',
-      });
-    } finally {
-      refreshing.current = false;
-    }
+      loading.current = null;
+    })();
+    return loading.current;
   }, []);
 
-  const authorize = useCallback(async () => {
-    const status = await HiddenPhotoLibrary.requestAuthorization();
-    setAuthorization(status);
-    if (status !== 'authorized') {
-      setConnection(status === 'notDetermined' ? 'notConfigured' : 'permissionRevoked');
-      throw new Error(status === 'limited'
-        ? 'Choose Allow Full Access. Limited Photos access cannot open the Hidden album.'
-        : 'Full Photos access is required to open the Hidden album.');
+  // Photos does not announce every change, such as Face ID being turned on for
+  // Hidden, so compare counts whenever the app becomes active.
+  const sync = useCallback(async () => {
+    const authorization = HiddenPhotoLibrary.getAuthorizationStatus();
+    if (authorization !== 'authorized') {
+      loadedCount.current = null;
+      setState({ status: 'needsAccess', authorization });
+      return;
     }
-    await refresh();
-  }, [refresh]);
+    const count = await HiddenPhotoLibrary.getHiddenAssetCount().catch(() => null);
+    if (count === null || count !== loadedCount.current) await load();
+  }, [load]);
+
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    await load();
+    setRefreshing(false);
+  }, [load]);
+
+  const requestAccess = useCallback(async () => {
+    await HiddenPhotoLibrary.requestAuthorization();
+    await sync();
+  }, [sync]);
 
   useEffect(() => {
-    const status = HiddenPhotoLibrary.getAuthorizationStatus();
-    setAuthorization(status);
-    if (status === 'authorized') void refresh();
-    else setConnection(status === 'notDetermined' ? 'notConfigured' : 'permissionRevoked');
-  }, [refresh]);
-
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') return;
-      const status = HiddenPhotoLibrary.getAuthorizationStatus();
-      setAuthorization(status);
-      if (status === 'authorized') void refresh();
-      else setConnection(status === 'notDetermined' ? 'notConfigured' : 'permissionRevoked');
+    void sync();
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next === 'active') void sync();
     });
     return () => subscription.remove();
-  }, [refresh]);
+  }, [sync]);
 
-  return (
-    <LibraryContext.Provider
-      value={{
-        assets,
-        authorization,
-        connection,
-        progress,
-        authorize,
-        refresh,
-        cancelScan: () => {
-          cancelled.current = true;
-        },
-      }}>
-      {children}
-    </LibraryContext.Provider>
+  // Observing before access is granted would make iOS prompt on launch.
+  const hasAccess = state.status !== 'needsAccess';
+  useEffect(() => {
+    if (!hasAccess) return;
+    const subscription = HiddenPhotoLibrary.addListener('onLibraryChange', () => void load());
+    return () => subscription.remove();
+  }, [hasAccess, load]);
+
+  const value = useMemo(
+    () => ({ state, assets: assetsIn(state), refreshing, requestAccess, refresh }),
+    [state, refreshing, requestAccess, refresh],
   );
+
+  return <LibraryContext.Provider value={value}>{children}</LibraryContext.Provider>;
 }
 
 export function useLibrary() {

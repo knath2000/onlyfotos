@@ -1,11 +1,5 @@
 export type MediaKind = 'image' | 'video';
 
-export type LibraryConnectionState =
-  | 'notConfigured'
-  | 'connected'
-  | 'unavailable'
-  | 'permissionRevoked';
-
 export type PhotoAuthorizationStatus =
   | 'authorized'
   | 'limited'
@@ -13,21 +7,21 @@ export type PhotoAuthorizationStatus =
   | 'restricted'
   | 'notDetermined';
 
+/** Matches `HiddenAsset.javaScriptValue` in the native module. */
 export type LibraryAsset = {
   id: string;
   uri: string;
-  filename: string;
   mediaKind: MediaKind;
-  capturedAt: number;
-  modifiedAt: number;
-  width: number | null;
-  height: number | null;
+  capturedAt: number | null;
+  modifiedAt: number | null;
+  width: number;
+  height: number;
   duration: number | null;
 };
 
-export type ScanProgress = {
-  phase: 'idle' | 'enumerating' | 'complete' | 'cancelled' | 'failed';
-  discovered: number;
-  indexed: number;
-  message?: string;
-};
+export type LibraryState =
+  | { status: 'loading' }
+  | { status: 'needsAccess'; authorization: Exclude<PhotoAuthorizationStatus, 'authorized'> }
+  | { status: 'ready'; assets: LibraryAsset[] }
+  /** Keeps the last successful read, so a failed refresh does not empty the grid. */
+  | { status: 'failed'; message: string; assets: LibraryAsset[] };

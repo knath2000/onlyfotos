@@ -2,7 +2,7 @@ import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { PropsWithChildren, useEffect, useMemo, useRef, useState } from 'react';
+import { PropsWithChildren, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -24,17 +24,14 @@ import Animated, {
 
 import { useLibrary } from '@/library/LibraryProvider';
 import { LibraryAsset } from '@/library/types';
+import HiddenPhotoLibrary from '@/native/HiddenPhotoLibrary';
 import { movePlaylist, openPlaylist, Playlist, PlaylistMode, reconcilePlaylist } from '@/viewer/playlist';
 
 export function ViewerScreen() {
   const { id, playlist: mode } = useLocalSearchParams<{ id: string; playlist?: PlaylistMode }>();
-  const { assets: libraryAssets, connection } = useLibrary();
+  const { assets: libraryAssets, state } = useLibrary();
   const { width, height } = useWindowDimensions();
-  const loaded = connection === 'connected';
-  const [playlist, setPlaylist] = useState<Playlist | null>(
-    () => (loaded ? openPlaylist(libraryAssets, { id, mode }) : null),
-  );
-  const [opened, setOpened] = useState(loaded);
+  const [playlist, setPlaylist] = useState<Playlist | null>(() => openPlaylist(libraryAssets, { id, mode }));
   const [muted, setMuted] = useState(true);
   const list = useRef<FlatList<LibraryAsset>>(null);
   const items = playlist?.items;
@@ -45,15 +42,12 @@ export function ViewerScreen() {
     currentIndexRef.current = currentIndex;
   }, [currentIndex]);
 
-  useEffect(() => {
-    if (!loaded) return;
-    if (opened) {
-      setPlaylist((current) => current && reconcilePlaylist(current, libraryAssets));
-    } else {
-      setPlaylist(openPlaylist(libraryAssets, { id, mode }));
-      setOpened(true);
-    }
-  }, [id, libraryAssets, loaded, mode, opened]);
+  // Before paint, so a finished load never flashes the unavailable message.
+  useLayoutEffect(() => {
+    setPlaylist((current) => (
+      current ? reconcilePlaylist(current, libraryAssets) : openPlaylist(libraryAssets, { id, mode })
+    ));
+  }, [id, libraryAssets, mode]);
 
   // Rotation and deletions move the current page. The list positions itself on mount.
   const positioned = useRef({ items, width });
@@ -93,8 +87,6 @@ export function ViewerScreen() {
     if (mode) goToPage(currentIndex + 1);
   };
 
-  const waiting = !opened && (loaded || connection === 'notConfigured');
-
   return (
     <View style={styles.container}>
       {items ? (
@@ -127,7 +119,7 @@ export function ViewerScreen() {
         />
       ) : (
         <View style={styles.unavailable}>
-          {waiting ? (
+          {state.status === 'loading' ? (
             <ActivityIndicator color="#fff" size="large" />
           ) : (
             <>
@@ -140,17 +132,43 @@ export function ViewerScreen() {
       <Pressable onPress={() => router.back()} style={styles.close} hitSlop={12}>
         <SymbolView name="xmark" tintColor="#fff" size={19} />
       </Pressable>
-      {currentAsset && (
-        <View pointerEvents="none" style={styles.caption}>
-          <Text style={styles.filename} numberOfLines={1}>{currentAsset.filename}</Text>
-          <Text style={styles.date}>{new Date(currentAsset.capturedAt).toLocaleString()}</Text>
-          {mode && items && (
-            <Text style={styles.playlistPosition}>
-              {mode === 'shuffle' ? 'Shuffle' : 'Play All'} · {currentIndex + 1} of {items.length}
-            </Text>
-          )}
-        </View>
+      {currentAsset && items && (
+        <Caption
+          asset={currentAsset}
+          position={mode && `${mode === 'shuffle' ? 'Shuffle' : 'Play All'} · ${currentIndex + 1} of ${items.length}`}
+        />
       )}
+    </View>
+  );
+}
+
+function useFilename(id: string) {
+  const [loaded, setLoaded] = useState<{ id: string; filename: string | null } | null>(null);
+
+  useEffect(() => {
+    let current = true;
+    HiddenPhotoLibrary.getFilename(id)
+      .catch(() => null)
+      .then((filename) => {
+        if (current) setLoaded({ id, filename });
+      });
+    return () => {
+      current = false;
+    };
+  }, [id]);
+
+  return loaded?.id === id ? loaded.filename : null;
+}
+
+function Caption({ asset, position }: { asset: LibraryAsset; position?: string }) {
+  const filename = useFilename(asset.id);
+  return (
+    <View pointerEvents="none" style={styles.caption}>
+      <Text style={styles.filename} numberOfLines={1}>{filename ?? ' '}</Text>
+      {asset.capturedAt != null && (
+        <Text style={styles.date}>{new Date(asset.capturedAt).toLocaleString()}</Text>
+      )}
+      {position && <Text style={styles.playlistPosition}>{position}</Text>}
     </View>
   );
 }

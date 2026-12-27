@@ -4,7 +4,7 @@ import type { LibraryAsset, MediaKind } from '@/library/types';
 import { movePlaylist, openPlaylist, reconcilePlaylist } from '@/viewer/playlist';
 
 function asset(id: string, mediaKind: MediaKind = 'video') {
-  return { id, mediaKind, filename: `${id}.mov`, modifiedAt: 1 } as LibraryAsset;
+  return { id, mediaKind, width: 100, modifiedAt: 1 } as LibraryAsset;
 }
 
 const ids = (items: LibraryAsset[] | undefined) => items?.map((item) => item.id);
@@ -60,9 +60,9 @@ describe('reconcilePlaylist', () => {
   });
 
   it('uses refreshed details and ignores new items', () => {
-    const renamed = { ...asset('a'), filename: 'renamed.mov', modifiedAt: 2 };
-    const next = reconcilePlaylist({ items: [asset('a')], index: 0 }, [asset('new'), renamed]);
-    expect(next?.items).toEqual([renamed]);
+    const edited = { ...asset('a'), width: 200, modifiedAt: 2 };
+    const next = reconcilePlaylist({ items: [asset('a')], index: 0 }, [asset('new'), edited]);
+    expect(next?.items).toEqual([edited]);
   });
 
   it('returns null when everything was deleted', () => {

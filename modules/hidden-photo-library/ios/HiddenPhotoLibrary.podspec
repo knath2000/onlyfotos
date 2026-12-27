@@ -12,4 +12,5 @@ Pod::Spec.new do |s|
   s.frameworks = 'Photos'
   s.source_files = '**/*.{h,m,mm,swift}'
   s.swift_version = '5.9'
+  s.pod_target_xcconfig = { 'SWIFT_STRICT_CONCURRENCY' => 'complete' }
 end

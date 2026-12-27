@@ -1,85 +1,72 @@
-import ExpoModulesCore
+@preconcurrency import ExpoModulesCore
 import Photos
 
+private let libraryChangeEvent = "onLibraryChange"
+
 public final class HiddenPhotoLibraryModule: Module {
+  private let album = HiddenAlbum()
+
   public func definition() -> ModuleDefinition {
     Name("HiddenPhotoLibrary")
 
+    Events(libraryChangeEvent)
+
+    OnStartObserving { [weak self] in
+      self?.album.startObserving { [weak self] in
+        self?.sendEvent(libraryChangeEvent)
+      }
+    }
+
+    OnStopObserving {
+      self.album.stopObserving()
+    }
+
     Function("getAuthorizationStatus") {
-      Self.authorizationStatus(PHPhotoLibrary.authorizationStatus(for: .readWrite))
+      PHPhotoLibrary.authorizationStatus(for: .readWrite).javaScriptValue
     }
 
     AsyncFunction("requestAuthorization") { (promise: Promise) in
       PHPhotoLibrary.requestAuthorization(for: .readWrite) { status in
-        promise.resolve(Self.authorizationStatus(status))
+        promise.resolve(status.javaScriptValue)
       }
     }
 
     AsyncFunction("getHiddenAssets") { () -> [[String: Any?]] in
-      guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else {
-        throw Exception(
-          name: "ERR_PHOTO_PERMISSION",
-          description: "Full Photos access is required to read the Hidden album"
-        )
-      }
+      try Self.requireFullAccess()
+      return self.album.assets().map(\.javaScriptValue)
+    }
 
-      let collections = PHAssetCollection.fetchAssetCollections(
-        with: .smartAlbum,
-        subtype: .smartAlbumAllHidden,
-        options: nil
-      )
-      guard let hiddenAlbum = collections.firstObject else {
-        return []
-      }
+    AsyncFunction("getHiddenAssetCount") { () -> Int in
+      try Self.requireFullAccess()
+      return self.album.count()
+    }
 
-      let options = PHFetchOptions()
-      options.includeHiddenAssets = true
-      options.includeAllBurstAssets = true
-      options.includeAssetSourceTypes = .typeUserLibrary
-      options.sortDescriptors = [
-        NSSortDescriptor(key: "creationDate", ascending: false),
-        NSSortDescriptor(key: "modificationDate", ascending: false),
-      ]
-
-      let result = PHAsset.fetchAssets(in: hiddenAlbum, options: options)
-      var assets: [[String: Any?]] = []
-      assets.reserveCapacity(result.count)
-      result.enumerateObjects { asset, _, _ in
-        guard asset.mediaType == .image || asset.mediaType == .video else {
-          return
-        }
-        let createdAt = (asset.creationDate ?? asset.modificationDate ?? .distantPast).timeIntervalSince1970 * 1000
-        let modifiedAt = (asset.modificationDate ?? asset.creationDate ?? .distantPast).timeIntervalSince1970 * 1000
-        assets.append([
-          "id": asset.localIdentifier,
-          "uri": "ph://\(asset.localIdentifier)",
-          "filename": asset.value(forKey: "filename") as? String ?? "Untitled",
-          "mediaKind": asset.mediaType == .video ? "video" : "image",
-          "capturedAt": createdAt,
-          "modifiedAt": modifiedAt,
-          "width": asset.pixelWidth,
-          "height": asset.pixelHeight,
-          "duration": asset.mediaType == .video ? asset.duration : nil,
-        ])
-      }
-      return assets
+    AsyncFunction("getFilename") { (identifier: String) -> String? in
+      try Self.requireFullAccess()
+      return HiddenAlbum.filename(forIdentifier: identifier)
     }
   }
 
-  private static func authorizationStatus(_ status: PHAuthorizationStatus) -> String {
-    switch status {
-    case .authorized:
-      return "authorized"
-    case .limited:
-      return "limited"
-    case .denied:
-      return "denied"
-    case .restricted:
-      return "restricted"
-    case .notDetermined:
-      return "notDetermined"
-    @unknown default:
-      return "restricted"
+  private static func requireFullAccess() throws {
+    guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else {
+      throw Exception(
+        name: "ERR_PHOTO_PERMISSION",
+        description: "Full Photos access is required to read the Hidden album"
+      )
+    }
+  }
+}
+
+private extension PHAuthorizationStatus {
+  /// Matches `PhotoAuthorizationStatus` in `src/library/types.ts`.
+  var javaScriptValue: String {
+    switch self {
+    case .authorized: "authorized"
+    case .limited: "limited"
+    case .denied: "denied"
+    case .restricted: "restricted"
+    case .notDetermined: "notDetermined"
+    @unknown default: "restricted"
     }
   }
 }

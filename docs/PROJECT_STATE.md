@@ -26,14 +26,16 @@ The previous Expo Go and Mac LAN-server architecture was removed because Expo Go
 
 ## Native module
 
-Entry point: `modules/hidden-photo-library/ios/HiddenPhotoLibraryModule.swift`
+Entry point: `modules/hidden-photo-library/ios/HiddenPhotoLibraryModule.swift`. `HiddenAlbum.swift` talks to PhotoKit and `HiddenAsset.swift` defines what JavaScript receives.
 
 - Requests PhotoKit `.readWrite` authorization.
 - Requires full authorization; limited access is rejected.
 - Fetches `.smartAlbumAllHidden` directly rather than relying on a localized album title.
 - Uses `PHFetchOptions.includeHiddenAssets = true`.
 - Restricts results to user-library images and videos.
-- Returns newest-first identifiers, `ph://` URIs, filenames, timestamps, dimensions, and video durations.
+- Returns newest-first identifiers, `ph://` URIs, timestamps, dimensions, and video durations. Filenames are looked up one at a time for the item on screen.
+- Emits `onLibraryChange` when Photos reports a change to the album. The app also compares the item count when it becomes active.
+- Compiles with complete concurrency checking (`SWIFT_STRICT_CONCURRENCY`).
 - Defines no PhotoKit mutation operations.
 
 `expo-image` requests iCloud images with network access enabled. `expo-video` resolves PhotoKit video assets asynchronously with network access enabled.
@@ -41,7 +43,7 @@ Entry point: `modules/hidden-photo-library/ios/HiddenPhotoLibraryModule.swift`
 ## Application behavior
 
 - Full Photos permission onboarding and Settings recovery
-- Automatic refresh when the app returns to the foreground
+- Automatic refresh when the Hidden album changes
 - Newest-first adaptive FlashList grid
 - Video duration badges
 - Horizontal viewer paging
