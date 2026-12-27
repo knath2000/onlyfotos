@@ -24,38 +24,47 @@ import Animated, {
 
 import { useLibrary } from '@/library/LibraryProvider';
 import { LibraryAsset } from '@/library/types';
+import { movePlaylist, openPlaylist, Playlist, PlaylistMode, reconcilePlaylist } from '@/viewer/playlist';
 
 export function ViewerScreen() {
-  const { id, playlist } = useLocalSearchParams<{ id: string; playlist?: 'all' | 'shuffle' }>();
-  const { assets: libraryAssets } = useLibrary();
+  const { id, playlist: mode } = useLocalSearchParams<{ id: string; playlist?: PlaylistMode }>();
+  const { assets: libraryAssets, connection } = useLibrary();
   const { width, height } = useWindowDimensions();
-  const [assets, setAssets] = useState<LibraryAsset[]>([]);
-  const [currentIndex, setCurrentIndex] = useState(0);
+  const loaded = connection === 'connected';
+  const [playlist, setPlaylist] = useState<Playlist | null>(
+    () => (loaded ? openPlaylist(libraryAssets, { id, mode }) : null),
+  );
+  const [opened, setOpened] = useState(loaded);
   const [muted, setMuted] = useState(true);
-  const initialIndex = useRef(0);
   const list = useRef<FlatList<LibraryAsset>>(null);
+  const items = playlist?.items;
+  const currentIndex = playlist?.index ?? 0;
+  const currentIndexRef = useRef(currentIndex);
 
   useEffect(() => {
-    let values = libraryAssets;
-      if (playlist) {
-        values = values.filter((value) => value.mediaKind === 'video');
-        if (playlist === 'shuffle') {
-          values = [...values];
-          for (let index = values.length - 1; index > 0; index -= 1) {
-            const other = Math.floor(Math.random() * (index + 1));
-            [values[index], values[other]] = [values[other], values[index]];
-          }
-          const selectedIndex = values.findIndex((value) => value.id === id);
-          if (selectedIndex > 0) [values[0], values[selectedIndex]] = [values[selectedIndex], values[0]];
-        }
-      }
-      const selectedIndex = Math.max(0, values.findIndex((value) => value.id === id));
-      initialIndex.current = selectedIndex;
-      setCurrentIndex(selectedIndex);
-      setAssets(values);
-  }, [id, libraryAssets, playlist]);
+    currentIndexRef.current = currentIndex;
+  }, [currentIndex]);
 
-  const currentAsset = assets[currentIndex] ?? null;
+  useEffect(() => {
+    if (!loaded) return;
+    if (opened) {
+      setPlaylist((current) => current && reconcilePlaylist(current, libraryAssets));
+    } else {
+      setPlaylist(openPlaylist(libraryAssets, { id, mode }));
+      setOpened(true);
+    }
+  }, [id, libraryAssets, loaded, mode, opened]);
+
+  // Rotation and deletions move the current page. The list positions itself on mount.
+  const positioned = useRef({ items, width });
+  useEffect(() => {
+    const previous = positioned.current;
+    positioned.current = { items, width };
+    if (!previous.items || (previous.items === items && previous.width === width)) return;
+    list.current?.scrollToOffset({ animated: false, offset: currentIndexRef.current * width });
+  }, [items, width]);
+
+  const currentAsset = items?.[currentIndex] ?? null;
   const itemLayout = useMemo(
     () => (_: ArrayLike<LibraryAsset> | null | undefined, index: number) => ({
       index,
@@ -66,33 +75,37 @@ export function ViewerScreen() {
   );
 
   const changePage = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    setCurrentIndex(Math.round(event.nativeEvent.contentOffset.x / width));
+    const index = Math.round(event.nativeEvent.contentOffset.x / width);
+    setPlaylist((current) => current && movePlaylist(current, index));
   };
 
-  const advancePlaylist = () => {
-    if (!playlist || currentIndex >= assets.length - 1) return;
-    const nextIndex = currentIndex + 1;
-    setCurrentIndex(nextIndex);
-    list.current?.scrollToIndex({ animated: true, index: nextIndex });
+  const goToPage = (index: number) => {
+    if (!playlist || index < 0 || index >= playlist.items.length) return;
+    setPlaylist(movePlaylist(playlist, index));
+    list.current?.scrollToIndex({ animated: true, index });
   };
 
   const moveToAdjacentItem = (direction: 'next' | 'previous') => {
-    const nextIndex = direction === 'next' ? currentIndex + 1 : currentIndex - 1;
-    if (nextIndex < 0 || nextIndex >= assets.length) return;
-    setCurrentIndex(nextIndex);
-    list.current?.scrollToIndex({ animated: true, index: nextIndex });
+    goToPage(currentIndex + (direction === 'next' ? 1 : -1));
   };
+
+  const advancePlaylist = () => {
+    if (mode) goToPage(currentIndex + 1);
+  };
+
+  const waiting = !opened && (loaded || connection === 'notConfigured');
 
   return (
     <View style={styles.container}>
-      {assets.length ? (
+      {items ? (
         <FlatList
           ref={list}
-          data={assets}
+          data={items}
           decelerationRate="fast"
           getItemLayout={itemLayout}
           horizontal
-          initialScrollIndex={initialIndex.current}
+          initialNumToRender={1}
+          initialScrollIndex={currentIndex}
           keyExtractor={(item) => item.id}
           onMomentumScrollEnd={changePage}
           pagingEnabled
@@ -101,6 +114,7 @@ export function ViewerScreen() {
               active={index === currentIndex}
               asset={item}
               height={height}
+              loadVideo={Math.abs(index - currentIndex) <= 1}
               muted={muted}
               onEdgeSwipe={moveToAdjacentItem}
               onMutedChange={setMuted}
@@ -112,7 +126,16 @@ export function ViewerScreen() {
           windowSize={3}
         />
       ) : (
-        <ActivityIndicator color="#fff" size="large" />
+        <View style={styles.unavailable}>
+          {waiting ? (
+            <ActivityIndicator color="#fff" size="large" />
+          ) : (
+            <>
+              <Text style={styles.unavailableTitle}>No longer available</Text>
+              <Text style={styles.unavailableBody}>This item is not in your Hidden album.</Text>
+            </>
+          )}
+        </View>
       )}
       <Pressable onPress={() => router.back()} style={styles.close} hitSlop={12}>
         <SymbolView name="xmark" tintColor="#fff" size={19} />
@@ -121,9 +144,9 @@ export function ViewerScreen() {
         <View pointerEvents="none" style={styles.caption}>
           <Text style={styles.filename} numberOfLines={1}>{currentAsset.filename}</Text>
           <Text style={styles.date}>{new Date(currentAsset.capturedAt).toLocaleString()}</Text>
-          {playlist && (
+          {mode && items && (
             <Text style={styles.playlistPosition}>
-              {playlist === 'shuffle' ? 'Shuffle' : 'Play All'} · {currentIndex + 1} of {assets.length}
+              {mode === 'shuffle' ? 'Shuffle' : 'Play All'} · {currentIndex + 1} of {items.length}
             </Text>
           )}
         </View>
@@ -136,6 +159,7 @@ function MediaPage({
   active,
   asset,
   height,
+  loadVideo,
   muted,
   onEdgeSwipe,
   onMutedChange,
@@ -145,6 +169,7 @@ function MediaPage({
   active: boolean;
   asset: LibraryAsset;
   height: number;
+  loadVideo: boolean;
   muted: boolean;
   onEdgeSwipe: (direction: 'next' | 'previous') => void;
   onMutedChange: (muted: boolean) => void;
@@ -156,12 +181,13 @@ function MediaPage({
     <View style={[styles.page, { width, height }]}>
       {asset.mediaKind === 'image' ? (
         <ZoomableImage
+          active={active}
           height={height}
           onEdgeSwipe={onEdgeSwipe}
           uri={uri}
           width={width}
         />
-      ) : (
+      ) : loadVideo ? (
         <PagedVideo
           active={active}
           height={height}
@@ -172,17 +198,19 @@ function MediaPage({
           uri={uri}
           width={width}
         />
-      )}
+      ) : null}
     </View>
   );
 }
 
 function ZoomableImage({
+  active,
   height,
   onEdgeSwipe,
   uri,
   width,
 }: {
+  active: boolean;
   height: number;
   onEdgeSwipe: (direction: 'next' | 'previous') => void;
   uri: string;
@@ -192,7 +220,7 @@ function ZoomableImage({
 
   return (
     <ZoomableMedia
-      active
+      active={active}
       height={height}
       mediaHeight={mediaSize.height}
       mediaWidth={mediaSize.width}
@@ -200,6 +228,7 @@ function ZoomableImage({
       width={width}>
       <Image
         source={uri}
+        cachePolicy="memory"
         style={styles.media}
         contentFit="contain"
         onLoad={({ source }) => setMediaSize({ width: source.width, height: source.height })}
@@ -458,6 +487,7 @@ const styles = StyleSheet.create({
   filename: { color: '#fff', fontSize: 14, fontWeight: '600' },
   date: { color: '#c4c5c9', fontSize: 12, marginTop: 3 },
   playlistPosition: { color: '#8f9198', fontSize: 11, marginTop: 5 },
-  unavailableTitle: { color: '#fff', fontSize: 20, fontWeight: '700', marginTop: 14 },
+  unavailable: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  unavailableTitle: { color: '#fff', fontSize: 20, fontWeight: '700' },
   unavailableBody: { color: '#c4c5c9', fontSize: 14, marginTop: 7 },
 });

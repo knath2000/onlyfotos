@@ -151,42 +151,38 @@ function patchPodfile(contents) {
 // produces the standalone app instead of the Debug dev client (which needs
 // Metro). `expo prebuild` regenerates the scheme as Debug, so a `finalized` mod
 // (which runs after every other mod) flips it back afterwards.
+function setLaunchConfigurationToRelease(xml) {
+  // Match inside the LaunchAction tag only: Test and Analyze must stay Debug.
+  const pattern = /(<LaunchAction\b[^>]*?\bbuildConfiguration = ")[^"]*(")/;
+  if (!pattern.test(xml)) {
+    throw new Error('[withIosSceneLifecycle] Could not find the LaunchAction build configuration.');
+  }
+  return xml.replace(pattern, '$1Release$2');
+}
+
 async function setSchemeLaunchConfigurationToRelease(config) {
   const projectRoot = config.modRequest.platformProjectRoot;
-  let entries;
-  try {
-    entries = await fs.promises.readdir(projectRoot, { withFileTypes: true });
-  } catch {
-    return config;
-  }
-
+  const entries = await fs.promises.readdir(projectRoot, { withFileTypes: true });
   const xcodeproj = entries.find((entry) => entry.isDirectory() && entry.name.endsWith('.xcodeproj'));
   if (!xcodeproj) {
-    return config;
+    throw new Error('[withIosSceneLifecycle] Could not find the generated Xcode project.');
   }
 
   const schemesDir = path.join(projectRoot, xcodeproj.name, 'xcshareddata', 'xcschemes');
-  let schemes;
-  try {
-    schemes = await fs.promises.readdir(schemesDir);
-  } catch {
-    return config;
+  const schemes = (await fs.promises.readdir(schemesDir)).filter((file) => file.endsWith('.xcscheme'));
+  if (!schemes.length) {
+    throw new Error('[withIosSceneLifecycle] Could not find a shared Xcode scheme.');
   }
 
   await Promise.all(
-    schemes
-      .filter((file) => file.endsWith('.xcscheme'))
-      .map(async (file) => {
-        const filePath = path.join(schemesDir, file);
-        const xml = await fs.promises.readFile(filePath, 'utf8');
-        const next = xml.replace(
-          /(<LaunchAction\b[\s\S]*?buildConfiguration = ")Debug(")/,
-          '$1Release$2'
-        );
-        if (next !== xml) {
-          await fs.promises.writeFile(filePath, next);
-        }
-      })
+    schemes.map(async (file) => {
+      const filePath = path.join(schemesDir, file);
+      const xml = await fs.promises.readFile(filePath, 'utf8');
+      const next = setLaunchConfigurationToRelease(xml);
+      if (next !== xml) {
+        await fs.promises.writeFile(filePath, next);
+      }
+    })
   );
 
   return config;
@@ -225,3 +221,5 @@ module.exports = function withIosSceneLifecycle(config) {
 
   return config;
 };
+
+module.exports.setLaunchConfigurationToRelease = setLaunchConfigurationToRelease;

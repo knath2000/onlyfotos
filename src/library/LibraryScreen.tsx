@@ -102,16 +102,19 @@ export function LibraryScreen() {
   ).current;
 
   if (!assets.length) {
+    const failure = authorization === 'authorized' && progress.phase === 'failed'
+      ? progress.message ?? 'Unable to read the Hidden album.'
+      : null;
     return (
       <SafeAreaView style={[styles.empty, { backgroundColor }]}>
         <View style={styles.emptyIcon}>
           <SymbolView name="eye.slash.fill" tintColor="#2878ff" size={48} />
         </View>
-        <Text style={[styles.emptyTitle, { color: textColor }]}>Your Hidden album, beautifully</Text>
+        <Text style={[styles.emptyTitle, { color: textColor }]}>{failure ? 'Hidden album unavailable' : 'Your Hidden album, beautifully'}</Text>
         <Text style={styles.emptyBody}>
-          {authorization === 'authorized'
+          {failure ?? (authorization === 'authorized'
             ? 'No hidden items were returned. Make sure Use Face ID for Hidden is turned off in Photos settings.'
-            : 'Allow full Photos access to browse your iCloud Hidden album directly on this iPhone.'}
+            : 'Allow full Photos access to browse your iCloud Hidden album directly on this iPhone.')}
         </Text>
         <Pressable
           style={styles.primaryButton}
@@ -122,7 +125,7 @@ export function LibraryScreen() {
             {authorization === 'notDetermined'
               ? 'Allow Photos Access'
               : authorization === 'authorized'
-                ? 'Refresh Hidden Album'
+                ? failure ? 'Try Again' : 'Refresh Hidden Album'
                 : 'Open Settings'}
           </Text>
         </Pressable>
@@ -148,7 +151,7 @@ export function LibraryScreen() {
       }}
       style={{ width: tileSize, height: tileSize, padding: 1 }}>
       {item.thumbnailUri ? (
-        <Image source={item.thumbnailUri} style={styles.thumbnail} contentFit="cover" recyclingKey={item.id} />
+        <Image source={item.thumbnailUri} style={styles.thumbnail} contentFit="cover" cachePolicy="memory" recyclingKey={item.id} />
       ) : (
         <View style={[styles.thumbnailPlaceholder, dark && styles.thumbnailPlaceholderDark]}>
           <SymbolView
