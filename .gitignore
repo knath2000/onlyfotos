@@ -6,7 +6,6 @@ android/
 *.log
 .DS_Store
 coverage/
-.server-cache/
 .openclaude/
 .env*
 !.env.example

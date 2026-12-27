@@ -2,7 +2,7 @@ import { PropsWithChildren, createContext, useCallback, useContext, useEffect, u
 import { AppState } from 'react-native';
 
 import { LibraryAsset, LibraryConnectionState, PhotoAuthorizationStatus, ScanProgress } from '@/library/types';
-import HiddenPhotoLibrary, { HiddenPhotoAsset } from '@/native/HiddenPhotoLibrary';
+import HiddenPhotoLibrary from '@/native/HiddenPhotoLibrary';
 
 type LibraryContextValue = {
   assets: LibraryAsset[];
@@ -15,18 +15,6 @@ type LibraryContextValue = {
 };
 
 const LibraryContext = createContext<LibraryContextValue | null>(null);
-
-function normalizedAssets(assets: HiddenPhotoAsset[]): LibraryAsset[] {
-  const generation = Date.now();
-  return assets.map((asset) => ({
-    ...asset,
-    relativePath: asset.id,
-    fileSize: 0,
-    thumbnailUri: asset.uri,
-    scanGeneration: generation,
-    missing: false,
-  }));
-}
 
 export function LibraryProvider({ children }: PropsWithChildren) {
   const [assets, setAssets] = useState<LibraryAsset[]>([]);
@@ -42,7 +30,7 @@ export function LibraryProvider({ children }: PropsWithChildren) {
     cancelled.current = false;
     setProgress({ phase: 'enumerating', discovered: 0, indexed: 0 });
     try {
-      const values = normalizedAssets(await HiddenPhotoLibrary.getHiddenAssets());
+      const values = await HiddenPhotoLibrary.getHiddenAssets();
       if (cancelled.current) {
         setProgress({ phase: 'cancelled', discovered: values.length, indexed: 0 });
         return;

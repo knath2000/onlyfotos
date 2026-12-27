@@ -22,7 +22,7 @@ Hidden smart album
   -> iCloud originals downloaded by PhotoKit on demand
 ```
 
-The previous Expo Go and Mac LAN-server architecture was replaced because Expo Go's SDK 54 media-library implementation forces `includeHiddenAssets = false`. A local native module is required to fetch the Hidden smart album automatically.
+The previous Expo Go and Mac LAN-server architecture was removed because Expo Go's SDK 54 media-library implementation forces `includeHiddenAssets = false`. A local native module is required to fetch the Hidden smart album automatically.
 
 ## Native module
 
@@ -50,7 +50,7 @@ Entry point: `modules/hidden-photo-library/ios/HiddenPhotoLibraryModule.swift`
 - Play All and Shuffle All video playlists
 - Read-only iCloud Photos status and item count
 
-The app does not need the Mac server, external media drive, LAN address, SQLite catalog, or Expo Go.
+Images are cached in memory only; `app/_layout.tsx` clears disk copies left by earlier builds.
 
 ## Build modes
 
@@ -89,11 +89,9 @@ Expo ships scene-life-cycle support from SDK 57 (`expo-build-properties` `ios.en
 1. `withInfoPlist` — adds `UIApplicationSceneManifest` with `UISceneDelegateClassName = $(PRODUCT_MODULE_NAME).SceneDelegate`.
 2. `withAppDelegate` — appends a `SceneDelegate` that attaches the AppDelegate's window to the connecting scene and forwards URL opens through the AppDelegate linking path. The AppDelegate's `window = UIWindow(...)` + `factory.startReactNative(...)` block is intentionally **left in `didFinishLaunchingWithOptions`**, because `expo-dev-launcher` on SDK 54 (`ExpoDevLauncherAppDelegateSubscriber`) reads `UIApplication.shared.delegate?.window` there and fatally errors if it is missing.
 3. `withPodfile` — normalizes every CocoaPods target's `IPHONEOS_DEPLOYMENT_TARGET` to the app's deployment target (17.0). Xcode 27 rejects pods below its supported minimum (15.0); `SDWebImage` still declares 9.0.
-4. `withFinalizedMod` — sets the scheme's `LaunchAction` build configuration to `Release`.
+4. `withFinalizedMod` — sets only the scheme's `LaunchAction` build configuration to `Release`.
 
 The plugin is idempotent and throws during prebuild if the generated template no longer matches.
-
-`metro.config.js` was also fixed: it contained an invalid regular expression (`/\\.server-cache\\/.*/`) and imported `exclusionList` from `metro-config`, which no longer exports it. Metro could not start at all before both were corrected.
 
 ## Renewal workflow (every seven days)
 
@@ -104,27 +102,7 @@ Xcode re-signs with a fresh profile, reinstalls, and launches the standalone app
 
 ## Commands
 
-```bash
-npm install
-npm run typecheck
-npm run lint
-npx expo install --check
-
-# Regenerate the native project (re-applies the scene-lifecycle plugin)
-npx expo prebuild --platform ios
-
-# Standalone Release build + install
-xcodebuild -workspace ios/OnlyFotos.xcworkspace -scheme OnlyFotos \
-  -configuration Release \
-  -destination 'platform=iOS,id=00008101-001A0CA01ED0001E' \
-  -derivedDataPath ~/Library/Developer/Xcode/DerivedData/OnlyFotos-dtprsclmrkdyisfukumnsepwfuln \
-  -allowProvisioningUpdates build
-xcrun devicectl device install app --device 00008101-001A0CA01ED0001E \
-  ~/Library/Developer/Xcode/DerivedData/OnlyFotos-dtprsclmrkdyisfukumnsepwfuln/Build/Products/Release-iphoneos/OnlyFotos.app
-
-# Development client (Debug) + Metro
-npm run start:metro
-```
+See the [README](../README.md) for build and install commands. Checks: `npm run typecheck`, `npm run lint`, `npm test`, `npx expo install --check`.
 
 ## Troubleshooting
 

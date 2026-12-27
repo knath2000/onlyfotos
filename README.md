@@ -70,20 +70,7 @@ Xcode re-signs with a fresh profile, reinstalls, and launches. If Xcode reports 
 
 ## Xcode 27 / iOS 27 compatibility
 
-Xcode 27's iOS 27 SDK requires the UIKit **scene-based life cycle**. An app built with the older, application-based life cycle is terminated at launch with:
-
-```text
-Application failed to launch: UIScene life cycle is required for apps built with this SDK.
-```
-
-Expo only supports the scene life cycle from SDK 57, and this project is on SDK 54, so `plugins/withIosSceneLifecycle.js` applies the migration during `npx expo prebuild`:
-
-- adds `UIApplicationSceneManifest` to `ios/OnlyFotos/Info.plist`;
-- adds a `SceneDelegate` to `AppDelegate.swift` that attaches the AppDelegate window to the scene (the AppDelegate still creates the window and starts React Native in `didFinishLaunchingWithOptions`, which `expo-dev-launcher` on SDK 54 requires);
-- normalizes every CocoaPods target to `IPHONEOS_DEPLOYMENT_TARGET` 17.0 (Xcode 27 rejects the older minimums several podspecs still declare, e.g. `SDWebImage` at 9.0);
-- sets the Xcode scheme's Run action to the Release configuration.
-
-`metro.config.js` was also corrected: it contained an invalid regular expression and imported `exclusionList` from `metro-config`, which no longer exports it. That combination prevented Metro from starting at all.
+`plugins/withIosSceneLifecycle.js` adapts the generated iOS project during `npx expo prebuild`. See [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md#xcode-27--ios-27-scene-lifecycle) for why and how.
 
 ## Behavior
 
@@ -92,9 +79,8 @@ Expo only supports the scene life cycle from SDK 57, and this project is on SDK 
 - The module exposes read operations only; it cannot delete, move, edit, or unhide assets.
 - Images and videos use PhotoKit `ph://` URLs.
 - Expo Image and Expo Video allow network access so iCloud-only originals download on demand.
+- Images are cached in memory only, so hidden photos are not copied into the app's disk cache.
 - The existing grid, paging, zoom, autoplay, Play All, and Shuffle All interactions are preserved.
 - The navigation is a narrow vertical floating bubble docked to the left edge of the screen (Library and Settings tabs, icons only). Native UI dependency changes require rebuilding the app.
-
-The former LAN server remains in `server/` as historical fallback code but is not imported or used by the native application.
 
 See [docs/PROJECT_STATE.md](docs/PROJECT_STATE.md) for implementation and validation details.

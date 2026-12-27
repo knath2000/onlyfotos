@@ -42,8 +42,6 @@ export function LibraryScreen() {
   const dark = useColorScheme() === 'dark';
   const { assets, authorization, authorize, connection, progress, refresh } = useLibrary();
   const [visibleDate, setVisibleDate] = useState(() => assets[0]?.capturedAt ?? Date.now());
-  const [selecting, setSelecting] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const scrollY = useRef(new Animated.Value(0)).current;
   const suppressAssetPressUntil = useRef(0);
   const columns = width > 700 ? 6 : width > 430 ? 5 : 4;
@@ -85,11 +83,6 @@ export function LibraryScreen() {
         if (index === 2) playVideos(true);
       },
     );
-  };
-
-  const toggleSelecting = () => {
-    setSelecting((current) => !current);
-    setSelectedIds(new Set());
   };
 
   const onViewableItemsChanged = useRef(
@@ -138,38 +131,14 @@ export function LibraryScreen() {
       accessibilityLabel={item.filename}
       onPress={() => {
         if (Date.now() < suppressAssetPressUntil.current) return;
-        if (!selecting) {
-          router.push({ pathname: '/viewer/[id]', params: { id: item.id } });
-          return;
-        }
-        setSelectedIds((current) => {
-          const next = new Set(current);
-          if (next.has(item.id)) next.delete(item.id);
-          else next.add(item.id);
-          return next;
-        });
+        router.push({ pathname: '/viewer/[id]', params: { id: item.id } });
       }}
       style={{ width: tileSize, height: tileSize, padding: 1 }}>
-      {item.thumbnailUri ? (
-        <Image source={item.thumbnailUri} style={styles.thumbnail} contentFit="cover" cachePolicy="memory" recyclingKey={item.id} />
-      ) : (
-        <View style={[styles.thumbnailPlaceholder, dark && styles.thumbnailPlaceholderDark]}>
-          <SymbolView
-            name={item.mediaKind === 'video' ? 'video.fill' : 'photo.fill'}
-            tintColor={dark ? '#666' : '#a1a5ab'}
-            size={23}
-          />
-        </View>
-      )}
+      <Image source={item.uri} style={styles.thumbnail} contentFit="cover" cachePolicy="memory" recyclingKey={item.id} />
       {item.mediaKind === 'video' && (
         <View style={styles.duration}>
           <SymbolView name="play.fill" tintColor="#fff" size={9} />
           <Text style={styles.durationText}>{durationLabel(item.duration)}</Text>
-        </View>
-      )}
-      {selecting && (
-        <View style={[styles.selectionCircle, selectedIds.has(item.id) && styles.selectionCircleSelected]}>
-          {selectedIds.has(item.id) && <SymbolView name="checkmark" tintColor="#fff" size={13} />}
         </View>
       )}
     </Pressable>
@@ -182,7 +151,6 @@ export function LibraryScreen() {
         renderItem={renderItem}
         keyExtractor={(item) => item.id}
         numColumns={columns}
-        extraData={`${columns}-${selecting}-${[...selectedIds].join(',')}`}
         contentContainerStyle={{ paddingTop: headerHeight }}
         onScroll={Animated.event(
           [{ nativeEvent: { contentOffset: { y: scrollY } } }],
@@ -222,9 +190,7 @@ export function LibraryScreen() {
           <View>
             <Text style={styles.title}>Library</Text>
             <Text style={styles.date}>
-              {selecting
-                ? `${selectedIds.size.toLocaleString()} Selected`
-                : status ?? dateLabel(visibleDate)}
+              {status ?? dateLabel(visibleDate)}
             </Text>
           </View>
           <View style={styles.headerActions}>
@@ -234,11 +200,6 @@ export function LibraryScreen() {
               onPress={showLibraryMenu}
               style={({ pressed }) => [styles.menuButton, pressed && styles.headerButtonPressed]}>
               <SymbolView name="line.3.horizontal" tintColor="#fff" size={24} />
-            </Pressable>
-            <Pressable
-              onPress={toggleSelecting}
-              style={({ pressed }) => [styles.selectButton, pressed && styles.headerButtonPressed]}>
-              <Text style={styles.selectButtonText}>{selecting ? 'Cancel' : 'Select'}</Text>
             </Pressable>
           </View>
         </View>
@@ -270,38 +231,10 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'rgba(255,255,255,0.18)',
   },
-  selectButton: {
-    height: 54,
-    minWidth: 98,
-    borderRadius: 27,
-    paddingHorizontal: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(94, 94, 98, 0.52)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.18)',
-  },
-  selectButtonText: { color: '#fff', fontSize: 21, fontWeight: '500' },
   headerButtonPressed: { opacity: 0.68, transform: [{ scale: 0.97 }] },
   thumbnail: { width: '100%', height: '100%' },
-  thumbnailPlaceholder: { width: '100%', height: '100%', backgroundColor: '#e9eaed', alignItems: 'center', justifyContent: 'center' },
-  thumbnailPlaceholderDark: { backgroundColor: '#17181a' },
   duration: { position: 'absolute', right: 6, bottom: 5, flexDirection: 'row', gap: 3, alignItems: 'center' },
   durationText: { color: '#fff', fontSize: 11, fontWeight: '600' },
-  selectionCircle: {
-    position: 'absolute',
-    top: 7,
-    right: 7,
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    borderWidth: 2,
-    borderColor: '#fff',
-    backgroundColor: 'rgba(0,0,0,0.22)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  selectionCircleSelected: { backgroundColor: '#0a84ff', borderColor: '#0a84ff' },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 36 },
   emptyIcon: { width: 88, height: 88, borderRadius: 24, backgroundColor: '#e8f1ff', alignItems: 'center', justifyContent: 'center', marginBottom: 24 },
   emptyTitle: { fontSize: 25, fontWeight: '700', textAlign: 'center', marginBottom: 10 },
