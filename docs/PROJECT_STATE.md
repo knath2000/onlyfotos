@@ -1,14 +1,15 @@
 # OnlyFotos project state
 
-Last updated: 2026-11-29
+Last updated: 2026-12-27
 
 ## Current handoff status
 
-- A standalone **Release** build is signed, installed, and running on the connected iPhone. It embeds the JavaScript bundle, excludes the Expo development client, and opens straight to the Hidden album with no Metro server.
+- A standalone **Release** build was signed, installed and launched on an iPhone on 2026-12-27. It embeds the JavaScript bundle, excludes the Expo development client, and opens straight to the Hidden album with no Metro server.
 - A **Debug** development-client build is also supported for JavaScript iteration (see "Build modes").
 - The app builds and launches under **Xcode 27.2 / the iOS 27 SDK**, which requires the UIKit scene-based life cycle.
 - Signing uses the free Apple Personal Team `ZF7B8XHJ8P`; Xcode creates and renews the seven-day provisioning profile automatically.
-- TypeScript, Expo lint, and Expo dependency checks pass.
+- Type check, lint and 22 unit tests pass (`npm run check`).
+- Still to confirm by hand on the iPhone: keeping the viewer's place after leaving the app, zoom reset, rotation, and grid updates after hiding or unhiding a photo.
 
 ## Current architecture
 
@@ -39,6 +40,24 @@ Entry point: `modules/hidden-photo-library/ios/HiddenPhotoLibraryModule.swift`. 
 - Defines no PhotoKit mutation operations.
 
 `expo-image` requests iCloud images with network access enabled. `expo-video` resolves PhotoKit video assets asynchronously with network access enabled.
+
+The module stays in Swift 5.9 mode. One concurrency warning remains because Expo SDK 54's `Module` class is not `Sendable`; revisit after an Expo upgrade.
+
+## JavaScript structure
+
+- `src/library/LibraryProvider.tsx` owns one `LibraryState` (`loading`, `needsAccess`, `ready`, `failed`). Overlapping loads share one read, and a failed refresh keeps the last items. It observes Photos only after access is granted, so iOS does not prompt on launch.
+- `src/library/`: `LibraryScreen` (grid), `AssetTile`, `LibraryHeader`, `EmptyLibrary`, `format`.
+- `src/viewer/playlist.ts` holds the playlist rules as plain functions. A viewer builds its playlist once; refreshes only drop deleted items and update changed ones.
+- `src/viewer/`: `ViewerScreen` (pager), `MediaPage`, `ZoomableMedia`, `PagedVideo`, `Caption`. Only the current page and its neighbours create video players.
+- `src/settings/SettingsScreen.tsx`.
+
+## Decisions
+
+- Hidden photos are never cached on disk, accepting slower thumbnails after a restart.
+- Select mode was removed because it had no actions.
+- The LAN server and folder picker were deleted; Git history has them.
+- Album items are mapped to JavaScript by hand instead of with Expo's `Record`, which uses reflection for every item.
+- Possible next project: upgrade Expo to an SDK with its own scene life cycle support, which could remove most of `plugins/withIosSceneLifecycle.js`.
 
 ## Application behavior
 
@@ -135,6 +154,8 @@ Because `expo-blur` is native, rebuild the app after changing or installing nati
 
 ## Device build workflow
 
+- Build with the target iPhone connected and its ID in `-destination`. A free-team profile covers only registered devices, and a `generic/platform=iOS` build can leave out a phone that is not connected.
+- After adding or removing native packages, run `cd ios && pod install` before building.
 - `npx expo run:ios --device` requires an explicit device ID in non-interactive mode, and on this machine it fails early because `Simulator.app` is missing. Prefer `xcodebuild` + `devicectl` as documented above.
 - The reliable device UDID is the hardware UDID from `xcrun xctrace list devices`: `00008101-001A0CA01ED0001E`.
 - Install without launching: `xcrun devicectl device install app --device <UDID> <path-to-.app>`.
