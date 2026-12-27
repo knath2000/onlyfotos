@@ -1,3 +1,3 @@
-import { SettingsScreen } from '@/storage/SettingsScreen';
+import { SettingsScreen } from '@/settings/SettingsScreen';
 
 export default SettingsScreen;

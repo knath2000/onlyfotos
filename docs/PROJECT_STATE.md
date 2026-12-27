@@ -104,7 +104,7 @@ Xcode re-signs with a fresh profile, reinstalls, and launches the standalone app
 
 ## Commands
 
-See the [README](../README.md) for build and install commands. Checks: `npm run typecheck`, `npm run lint`, `npm test`, `npx expo install --check`.
+See the [README](../README.md) for build and install commands. Run `npm run check` for types, lint and tests, and `npx expo install --check` for package versions.
 
 ## Troubleshooting
 

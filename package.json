@@ -8,7 +8,8 @@
     "start:metro": "./scripts/start-metro.sh",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
-    "test": "jest"
+    "test": "jest",
+    "check": "npm run typecheck && npm run lint && npm test"
   },
   "dependencies": {
     "@shopify/flash-list": "2.0.2",
